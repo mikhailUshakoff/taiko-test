@@ -1,0 +1,108 @@
+services:   
+    alethia-reth-1:
+        container_name: alethia-reth-1
+        image: ${ALETHIA_RETH_IMAGE}
+        restart: unless-stopped
+        pull_policy: always
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
+        volumes:
+            - ./jwtsecret.hex:/jwtsecret.hex:ro # Generate with `openssl rand -hex 32 | tr -d "\n" > jwtsecret.hex`
+            - alethia-reth-data-1:/data/alethia-reth
+            - ./alethia-reth-1-nodekey:/node-keys/node-key:ro
+        ports:
+            - "${PORT_L2_EXECUTION_ENGINE_1_METRICS}:6060"
+            - "${PORT_L2_EXECUTION_ENGINE_1_HTTP}:8545"
+            - "${PORT_L2_EXECUTION_ENGINE_1_WS}:8546"
+            - "${PORT_L2_EXECUTION_ENGINE_1_P2P}:30303"
+            - "${PORT_L2_EXECUTION_ENGINE_1_P2P}:30303/udp"
+            - "${PORT_L2_EXECUTION_ENGINE_1_AUTH}:8551"
+        networks:
+            - preconf
+        labels:
+            metrics_enabled: "true"
+            logs_enabled: "true"
+            custom_operator: "dev"
+            custom_network: "dev"
+        env_file:
+            - .env
+        command:
+            - ./alethia-reth
+            - node
+            - --http
+            - --http.addr=0.0.0.0
+            - --http.api=eth,net,debug,trace,rpc
+            - --ws
+            - --ws.addr=0.0.0.0
+            - --chain=masaya
+            - --datadir=/data/alethia-reth
+            - --log.file.directory=/data/alethia-reth/logs
+            - --metrics=0.0.0.0:6060
+            - --color=never
+            - --enable-discv5-discovery
+            - --engine.persistence-threshold=0
+            - --engine.memory-block-buffer-target=0
+            - --rpc.eth-proof-window=1209600
+            - --devnet-unzen-timestamp=${UNZEN_FORK_TIME}
+            - --p2p-secret-key=/node-keys/node-key
+            - --authrpc.addr=0.0.0.0
+            - --authrpc.jwtsecret=/jwtsecret.hex
+            - --ipcpath=/data/alethia-reth/reth.ipc
+            - --bootnodes=enode://a7b0f473fa4e24594af18a8117a35a91d49f3e2362d98808582c396f2c513aa6acc30bc6c91a4a17a2fb0a7c5949d0d5337a186c3a5814641dcc0024d1324d20@34.41.252.25:30303,enode://d6713bd41aa971c71361df895dd6ba486e2923c6816744a7b5beb813710272be595e25d7a02a7b7e71f6f04efb82a0014d35c782cdc3f13d9dc7f0e3ffb5e091@34.68.155.223:30303
+
+
+    taiko-driver-1:
+        container_name: taiko-driver-1
+        image: ${TAIKO_CLIENT_IMAGE}
+        restart: unless-stopped
+        pull_policy: always
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
+        volumes:
+            - ./jwtsecret.hex:/jwtsecret.hex:ro # Generate with `openssl rand -hex 32 | tr -d "\n" > jwtsecret.hex`
+            - ./p2psecret-1.hex:/p2psecret.hex:ro # Generate with `openssl rand -hex 32 | tr -d "\n" > p2psecret.hex`
+        ports:
+            - "${PORT_P2P_DRIVER_1}:9000"
+        networks:
+            - preconf
+        labels:
+            metrics_enabled: "true"
+            metrics_port: "6061"
+            logs_enabled: "true"
+            custom_operator: "dev"
+            custom_network: "dev"
+        env_file:
+            - .env
+        depends_on:
+            - alethia-reth-1
+        entrypoint: ["/bin/sh", "-c"]
+        command:
+            - |
+                exec taiko-client driver \
+                  --l1.ws=$${L1_ENDPOINT_WS} \
+                  --l1.beacon=$${L1_BEACON_HTTP} \
+                  --jwtSecret=/jwtsecret.hex \
+                  --l2.ws=ws://alethia-reth-1:8546 \
+                  --l2.auth=http://alethia-reth-1:8551 \
+                  --preconfirmation.serverPort=1235 \
+                  --p2p.priv.path=/p2psecret.hex \
+                  --p2p.listen.tcp=9000 \
+                  --p2p.listen.udp=9000 \
+                  --p2p.useragent=taiko \
+                  --p2p.disable=false \
+                  --metrics=true \
+                  --verbosity=4 \
+                  --inbox=$${SHASTA_INBOX} \
+                  --taikoAnchor=$${TAIKO_ANCHOR} \
+                  --taiko.devnet-unzen-time=$${UNZEN_FORK_TIME} \
+                  --p2p.sync \
+                  --p2p.checkPointSyncUrl=$${P2P_SYNC_URL}
+#                  --p2p.advertise.ip=taiko-driver-1 \
+#                  --p2p.bootnodes=$$ENR
+        
+volumes:
+    alethia-reth-data-1:
+
+networks:
+    preconf:
+        driver: bridge
